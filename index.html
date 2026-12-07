@@ -134,7 +134,7 @@
     <!-- 메인 컨텐츠 -->
     <main class="max-w-[1680px] w-full mx-auto px-6 py-6 flex-1 flex flex-col gap-5">
 
-        <!-- 초기 안내 배너 (데이터 미수집 시 표시) -->
+        <!-- 초기 안내 배너 -->
         <div id="emptyStateBanner" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
             <div class="font-bold flex items-center gap-2">
                 <i class="fa-solid fa-circle-info text-amber-600"></i>
@@ -145,7 +145,7 @@
             </p>
         </div>
 
-        <!-- KPI 요약 카드 (5열: 수신현황 · NOx · 당일 가동 · 전일 가동 · 월 누적 가동) -->
+        <!-- KPI 요약 카드 -->
         <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
                 <div class="text-xs font-semibold text-slate-500">조회일 / 수신 완료 배출구</div>
@@ -195,17 +195,9 @@
             </div>
         </section>
 
-        <!-- 사업장 필터 바 -->
+        <!-- 사업장 필터 바 (자동 개수 갱신) -->
         <section class="flex flex-wrap items-center justify-between gap-3">
-            <div id="corpFilterBar" class="flex flex-wrap items-center gap-1.5">
-                <button onclick="setCorpFilter('ALL')" data-corp="ALL" class="corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white border border-slate-900">전체 (19)</button>
-                <button onclick="setCorpFilter('동국제강')" data-corp="동국제강" class="corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50">동국제강 (5)</button>
-                <button onclick="setCorpFilter('현대제철')" data-corp="현대제철" class="corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50">현대제철 (9)</button>
-                <button onclick="setCorpFilter('대한제당')" data-corp="대한제당" class="corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50">대한제당 (1)</button>
-                <button onclick="setCorpFilter('제일제당')" data-corp="제일제당" class="corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50">씨제이제일제당 (1)</button>
-                <button onclick="setCorpFilter('동화')" data-corp="동화" class="corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50">동화기업 (1)</button>
-                <button onclick="setCorpFilter('앰코')" data-corp="앰코" class="corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50">앰코테크놀로지 (2)</button>
-            </div>
+            <div id="corpFilterBar" class="flex flex-wrap items-center gap-1.5"></div>
             <div class="text-xs text-slate-500">
                 <i class="fa-regular fa-hand-pointer text-sky-600 mr-1"></i>
                 배출구 행의 <strong class="text-slate-800">실측 NOx</strong> 또는 <strong class="text-slate-800">48슬롯 바</strong>를 클릭하면 00:00~23:30 상세 그래프와 표가 열립니다.
@@ -302,7 +294,21 @@
     </div>
 
 <script>
-const TARGET_STACKS = [
+const CORP_META = [
+    { key: '동국제강', label: '동국제강' },
+    { key: '현대제철', label: '현대제철' },
+    { key: '대한제당', label: '대한제당' },
+    { key: '제일제당', label: '씨제이제일제당' },
+    { key: '동화', label: '동화기업' },
+    { key: '앰코', label: '앰코테크놀로지' },
+    { key: '위드인천에너지', label: '위드인천에너지' },
+    { key: '인천종합에너지', label: '인천종합에너지' }
+];
+
+const CORP_ORDER = CORP_META.map(c => c.key);
+
+// 기본 지정 배출구 19개 (위드인천에너지·인천종합에너지 전체 배출구는 data/index.json 및 일별 JSON에서 자동 합병)
+const BASE_TARGET_STACKS = [
     { id: 'dk-1', corpKey: '동국제강', corpLabel: '동국제강(주)', stackCode: 1 },
     { id: 'dk-2', corpKey: '동국제강', corpLabel: '동국제강(주)', stackCode: 2 },
     { id: 'dk-7', corpKey: '동국제강', corpLabel: '동국제강(주)', stackCode: 7 },
@@ -330,7 +336,9 @@ for (let h = 0; h < 24; h++) {
     FIXED_48_SLOTS.push(`${hh}:00`, `${hh}:30`);
 }
 
-let indexMeta = { availableDates: [], latestDate: null, lastRunKst: null };
+let indexMeta = { availableDates: [], latestDate: null, lastRunKst: null, stacks: [] };
+let activeStacks = [...BASE_TARGET_STACKS];
+
 let selectedDate = null;
 let prevDateStr = null;
 let selectedMonthKey = null;
@@ -338,8 +346,8 @@ let selectedMonthKey = null;
 let currentDayData = null;
 let prevDayData = null;
 let monthDatesList = [];
-let monthDayDataMap = {};   // { 'YYYY-MM-DD': dayJson }
-let dayDataCache = {};      // 메모리 캐시 (refreshAll 시 초기화)
+let monthDayDataMap = {};
+let dayDataCache = {};
 
 let corpFilter = 'ALL';
 let modalChartInstance = null;
@@ -358,6 +366,84 @@ function getShiftedDateStr(dateStr, deltaDays) {
     const parts = dateStr.split('-').map(Number);
     const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
     return dt.toISOString().slice(0, 10);
+}
+
+function formatStackCode(code) {
+    const s = String(code ?? '');
+    if (!s) return '-';
+    return s.endsWith('번') ? `#${s}` : `#${s}번`;
+}
+
+function compareStacks(a, b) {
+    const ia = CORP_ORDER.indexOf(a.corpKey);
+    const ib = CORP_ORDER.indexOf(b.corpKey);
+    const oa = ia === -1 ? 999 : ia;
+    const ob = ib === -1 ? 999 : ib;
+    if (oa !== ob) return oa - ob;
+
+    const na = Number(a.stackCode);
+    const nb = Number(b.stackCode);
+    if (!isNaN(na) && !isNaN(nb)) return na - nb;
+    return String(a.stackCode).localeCompare(String(b.stackCode), 'ko');
+}
+
+function rebuildActiveStacks() {
+    const stackMap = new Map();
+
+    // 1) 기본 19개
+    BASE_TARGET_STACKS.forEach(st => stackMap.set(st.id, { ...st }));
+
+    // 2) index.json에 저장된 전체 배출구 목록 (위드인천에너지·인천종합에너지 포함)
+    (indexMeta.stacks || []).forEach(st => {
+        if (st && st.id && !stackMap.has(st.id)) {
+            stackMap.set(st.id, {
+                id: st.id,
+                corpKey: st.corpKey,
+                corpLabel: st.corpLabel || st.corpKey,
+                stackCode: st.stackCode
+            });
+        }
+    });
+
+    // 3) 현재 로드된 일별·전일·월별 JSON에 존재하는 추가 배출구도 병합
+    const extraDays = [currentDayData, prevDayData, ...Object.values(monthDayDataMap)];
+    extraDays.forEach(dayObj => {
+        const stacksObj = dayObj?.stacks;
+        if (!stacksObj) return;
+        Object.values(stacksObj).forEach(st => {
+            if (st && st.id && !stackMap.has(st.id)) {
+                stackMap.set(st.id, {
+                    id: st.id,
+                    corpKey: st.corpKey,
+                    corpLabel: st.corpLabel || st.rawCorpName || st.corpKey,
+                    stackCode: st.stackCode
+                });
+            }
+        });
+    });
+
+    activeStacks = Array.from(stackMap.values()).sort(compareStacks);
+}
+
+function renderCorpFilterBar() {
+    const bar = document.getElementById('corpFilterBar');
+    const counts = {};
+    activeStacks.forEach(st => {
+        counts[st.corpKey] = (counts[st.corpKey] || 0) + 1;
+    });
+
+    const buttons = [
+        { key: 'ALL', label: `전체 (${activeStacks.length})` },
+        ...CORP_META.map(c => ({ key: c.key, label: `${c.label} (${counts[c.key] || 0})` }))
+    ];
+
+    bar.innerHTML = buttons.map(b => {
+        const isSelected = corpFilter === b.key;
+        const cls = isSelected
+            ? 'corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white border border-slate-900'
+            : 'corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50';
+        return `<button onclick="setCorpFilter('${b.key}')" data-corp="${b.key}" class="${cls}">${b.label}</button>`;
+    }).join('');
 }
 
 async function fetchJsonNoCache(path) {
@@ -387,7 +473,6 @@ async function refreshAll() {
     icon.classList.add('fa-spin');
     badge.textContent = '공용 기록 불러오는 중...';
 
-    // 새로고침 시 최신 데이터 반영을 위해 캐시 초기화
     dayDataCache = {};
 
     try {
@@ -437,9 +522,8 @@ async function loadDateData(dateStr) {
     const availableSet = new Set(indexMeta.availableDates || []);
     const targetMonthDates = (indexMeta.availableDates || [])
         .filter(d => d.startsWith(selectedMonthKey))
-        .sort(); // 오름차순 (01일 -> 말일)
+        .sort();
 
-    // 당일 + 전일 + 해당 월 전체 일자를 병렬로 조회 (중복 날짜는 1회만 요청)
     const datesToFetch = new Set([dateStr, ...targetMonthDates]);
     if (availableSet.has(prevDateStr)) {
         datesToFetch.add(prevDateStr);
@@ -449,7 +533,6 @@ async function loadDateData(dateStr) {
         Array.from(datesToFetch).map(async d => [d, await fetchDayJsonCached(d)])
     );
 
-    // 최신 요청만 반영 (빠른 날짜 전환 시 역전 방지)
     if (reqId !== loadRequestSeq) return;
 
     const fetchedMap = Object.fromEntries(fetchEntries);
@@ -497,7 +580,7 @@ function renderMonthPicker() {
     const monthSet = new Set(dates.map(d => d.slice(0, 7)));
     if (selectedMonthKey) monthSet.add(selectedMonthKey);
 
-    const months = Array.from(monthSet).sort().reverse(); // 최신 월 우선
+    const months = Array.from(monthSet).sort().reverse();
     if (months.length === 0) {
         picker.innerHTML = '<option value="">월 없음</option>';
         return;
@@ -515,7 +598,6 @@ function onMonthPickerChange() {
     if (!targetMonth) return;
     const datesInMonth = (indexMeta.availableDates || []).filter(d => d.startsWith(targetMonth));
     if (datesInMonth.length > 0) {
-        // 해당 월의 가장 최근 기록일로 이동
         loadDateData(datesInMonth[0]);
     } else {
         loadDateData(`${targetMonth}-01`);
@@ -576,16 +658,9 @@ function goLatestDate() {
 
 function setCorpFilter(key) {
     corpFilter = key;
-    document.querySelectorAll('.corp-filter-btn').forEach(btn => {
-        const isSelected = btn.dataset.corp === key;
-        btn.className = isSelected
-            ? 'corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white border border-slate-900'
-            : 'corp-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50';
-    });
     renderDashboard();
 }
 
-// 특정 일자 데이터에서 단일 배출구의 실측 가동시간/슬롯 계산
 function calcDayOperatingStats(dayData, stackId) {
     const stackData = dayData?.stacks?.[stackId];
     const slotsObj = stackData?.slots || {};
@@ -609,7 +684,6 @@ function calcDayOperatingStats(dayData, stackId) {
     };
 }
 
-// 전일 가동시간 계산
 function computePrevDayMetrics(stackDef) {
     if (!prevDayData) {
         return { hasRecord: false, activeCount: 0, activeHours: null, receivedCount: 0 };
@@ -626,7 +700,6 @@ function computePrevDayMetrics(stackDef) {
     };
 }
 
-// 월별 누적 가동시간 계산
 function computeMonthMetrics(stackDef) {
     let totalActiveCount = 0;
     let measuredDays = 0;
@@ -743,6 +816,9 @@ function formatDiffBadge(todayHours, prevHours, todayHasData) {
 }
 
 function renderDashboard() {
+    rebuildActiveStacks();
+    renderCorpFilterBar();
+
     const tbody = document.getElementById('plantTableBody');
     tbody.innerHTML = '';
 
@@ -757,7 +833,9 @@ function renderDashboard() {
     let monthMatched = 0;
     let sumMonthHours = 0;
 
-    TARGET_STACKS.forEach(st => {
+    let renderedRows = 0;
+
+    activeStacks.forEach(st => {
         const m = computeStackMetrics(st);
         const pm = computePrevDayMetrics(st);
         const mm = computeMonthMetrics(st);
@@ -778,6 +856,7 @@ function renderDashboard() {
         }
 
         if (corpFilter !== 'ALL' && st.corpKey !== corpFilter) return;
+        renderedRows++;
 
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-slate-50 transition';
@@ -806,7 +885,7 @@ function renderDashboard() {
                 <div class="text-[11px] text-slate-400 mono">${m.rawCorpName}</div>
             </td>
             <td class="py-3 px-2.5 mono">
-                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 font-bold">#${st.stackCode}번</span>
+                <span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 font-bold">${formatStackCode(st.stackCode)}</span>
             </td>
             <td class="py-3 px-2.5 text-center mono ${m.hasData ? 'text-emerald-700 font-bold' : 'text-slate-400'}">
                 ${m.latestTime}
@@ -860,8 +939,18 @@ function renderDashboard() {
         tbody.appendChild(tr);
     });
 
+    if (renderedRows === 0) {
+        const emptyTr = document.createElement('tr');
+        emptyTr.innerHTML = `
+            <td colspan="11" class="py-10 px-4 text-center text-slate-400 text-xs">
+                해당 사업장의 수집된 배출구가 아직 없습니다. <strong>GitHub Actions</strong>에서 수집을 1회 실행하면 CleanSYS 등록 배출구 전체가 자동으로 반영됩니다.
+            </td>
+        `;
+        tbody.appendChild(emptyTr);
+    }
+
     // KPI 카드 갱신
-    document.getElementById('kpiMatched').textContent = `${matchedAll} / ${TARGET_STACKS.length}`;
+    document.getElementById('kpiMatched').textContent = `${matchedAll} / ${activeStacks.length}`;
     document.getElementById('kpiDateLabel').textContent = selectedDate || '-';
     document.getElementById('kpiAvgLatestNox').textContent = matchedAll ? (sumLatest / matchedAll).toFixed(2) : '0.00';
     document.getElementById('kpiAvgDayNox').textContent = matchedAll ? (sumAvg / matchedAll).toFixed(2) : '0.00';
@@ -887,14 +976,14 @@ function renderDashboard() {
 }
 
 function openNoxModal(stackId) {
-    const st = TARGET_STACKS.find(x => x.id === stackId);
+    const st = activeStacks.find(x => x.id === stackId);
     if (!st) return;
     const m = computeStackMetrics(st);
     const pm = computePrevDayMetrics(st);
     const mm = computeMonthMetrics(st);
     const shortDate = selectedDate ? selectedDate.slice(5) : '';
 
-    document.getElementById('modalTitle').textContent = `질소산화물(ppm) - ${st.corpLabel} #${st.stackCode}번 배출구`;
+    document.getElementById('modalTitle').textContent = `질소산화물(ppm) - ${st.corpLabel} ${formatStackCode(st.stackCode)} 배출구`;
     document.getElementById('modalDate').textContent = selectedDate || '-';
     document.getElementById('modalLatestDt').textContent = m.latestTime;
     document.getElementById('modalLatestVal').textContent = m.latestNox !== null ? m.latestNox.toFixed(2) : '-';
@@ -943,7 +1032,6 @@ function openNoxModal(stackId) {
         }
     });
 
-    // 5열 그리드 표 (48슬롯 전체)
     const gridBody = document.getElementById('modalGridBody');
     gridBody.innerHTML = '';
     const colsPerRow = 5;
@@ -1008,7 +1096,7 @@ function downloadSelectedCsv() {
     ];
     const rows = [headers.join(',')];
 
-    TARGET_STACKS.forEach(st => {
+    activeStacks.forEach(st => {
         const m = computeStackMetrics(st);
         const pm = computePrevDayMetrics(st);
         const mm = computeMonthMetrics(st);
@@ -1051,7 +1139,7 @@ function downloadMonthlyCsv() {
     ];
     const rows = [headers.join(',')];
 
-    TARGET_STACKS.forEach(st => {
+    activeStacks.forEach(st => {
         const mm = computeMonthMetrics(st);
         const dayCols = monthDatesList.map(d => {
             const stats = calcDayOperatingStats(monthDayDataMap[d], st.id);
@@ -1083,7 +1171,6 @@ window.addEventListener('keydown', e => {
 
 window.addEventListener('DOMContentLoaded', () => {
     refreshAll();
-    // 5분마다 공용 누적 JSON 자동 갱신 확인
     setInterval(refreshAll, 5 * 60 * 1000);
 });
 </script>

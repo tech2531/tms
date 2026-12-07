@@ -1,7 +1,7 @@
 {
-  "lastRunKst": "2026-12-07 14:42:12",
-  "lastMatchedStacks": 19,
-  "totalTargetStacks": 19,
+  "lastRunKst": "2026-12-07 15:00:33",
+  "lastMatchedStacks": 22,
+  "totalTargetStacks": 22,
   "latestDate": "2026-12-07",
   "availableDates": [
     "2026-12-07",
@@ -20,5 +20,139 @@
     "2026-11-22",
     "2026-11-21",
     "2026-11-20"
+  ],
+  "stacks": [
+    {
+      "id": "dk-1",
+      "corpKey": "동국제강",
+      "corpLabel": "동국제강(주)",
+      "stackCode": 1
+    },
+    {
+      "id": "dk-2",
+      "corpKey": "동국제강",
+      "corpLabel": "동국제강(주)",
+      "stackCode": 2
+    },
+    {
+      "id": "dk-7",
+      "corpKey": "동국제강",
+      "corpLabel": "동국제강(주)",
+      "stackCode": 7
+    },
+    {
+      "id": "dk-9",
+      "corpKey": "동국제강",
+      "corpLabel": "동국제강(주)",
+      "stackCode": 9
+    },
+    {
+      "id": "dk-11",
+      "corpKey": "동국제강",
+      "corpLabel": "동국제강(주)",
+      "stackCode": 11
+    },
+    {
+      "id": "hd-3",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 3
+    },
+    {
+      "id": "hd-4",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 4
+    },
+    {
+      "id": "hd-5",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 5
+    },
+    {
+      "id": "hd-6",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 6
+    },
+    {
+      "id": "hd-7",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 7
+    },
+    {
+      "id": "hd-10",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 10
+    },
+    {
+      "id": "hd-11",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 11
+    },
+    {
+      "id": "hd-12",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 12
+    },
+    {
+      "id": "hd-14",
+      "corpKey": "현대제철",
+      "corpLabel": "현대제철(주)",
+      "stackCode": 14
+    },
+    {
+      "id": "ts-1",
+      "corpKey": "대한제당",
+      "corpLabel": "대한제당(주)",
+      "stackCode": 1
+    },
+    {
+      "id": "cj-1",
+      "corpKey": "제일제당",
+      "corpLabel": "씨제이제일제당(주)",
+      "stackCode": 1
+    },
+    {
+      "id": "dw-522",
+      "corpKey": "동화",
+      "corpLabel": "동화기업(주)",
+      "stackCode": 522
+    },
+    {
+      "id": "ak-4",
+      "corpKey": "앰코",
+      "corpLabel": "앰코테크놀로지코리아(주)",
+      "stackCode": 4
+    },
+    {
+      "id": "ak-5",
+      "corpKey": "앰코",
+      "corpLabel": "앰코테크놀로지코리아(주)",
+      "stackCode": 5
+    },
+    {
+      "id": "wie-1",
+      "corpKey": "위드인천에너지",
+      "corpLabel": "위드인천에너지(주)",
+      "stackCode": 1
+    },
+    {
+      "id": "ice-1",
+      "corpKey": "인천종합에너지",
+      "corpLabel": "인천종합에너지(주)",
+      "stackCode": 1
+    },
+    {
+      "id": "ice-2",
+      "corpKey": "인천종합에너지",
+      "corpLabel": "인천종합에너지(주)",
+      "stackCode": 2
+    }
   ]
 }

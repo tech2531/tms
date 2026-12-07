@@ -2,6 +2,7 @@
 """
 한국환경공단 CleanSYS 실시간 측정결과(rltmMesureResult) 자동 수집기
 - GitHub Actions에서 매 30분마다 실행되어 data/YYYY-MM-DD.json에 누적 저장
+- 기존 6개 핵심 사업장(19개 지정 배출구) + 위드인천에너지·인천종합에너지 전체 배출구 자동 탐지/누적
 - 외부 패키지 의존성 없음 (Python 표준 라이브러리 전용)
 - API 인증키는 환경변수 CLEANSYS_API_KEY (GitHub Secrets)에서 안전하게 로드
 """
@@ -22,6 +23,18 @@ KST = timezone(timedelta(hours=9))
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 ENDPOINT = "https://apis.data.go.kr/B552584/cleansys/rltmMesureResult"
 
+CORP_ORDER = [
+    "동국제강",
+    "현대제철",
+    "대한제당",
+    "제일제당",
+    "동화",
+    "앰코",
+    "위드인천에너지",
+    "인천종합에너지",
+]
+
+# 기존 지정 배출구 목록 (19개)
 TARGET_STACKS = [
     {"id": "dk-1", "corpKey": "동국제강", "corpLabel": "동국제강(주)", "stackCode": 1},
     {"id": "dk-2", "corpKey": "동국제강", "corpLabel": "동국제강(주)", "stackCode": 2},
@@ -44,6 +57,12 @@ TARGET_STACKS = [
     {"id": "ak-5", "corpKey": "앰코", "corpLabel": "앰코테크놀로지코리아(주)", "stackCode": 5},
 ]
 
+# API에 등록된 모든 배출구를 자동 탐지·수집할 사업장
+DYNAMIC_ALL_STACK_CORPS = {
+    "위드인천에너지": {"prefix": "wie", "corpLabel": "위드인천에너지(주)"},
+    "인천종합에너지": {"prefix": "ice", "corpLabel": "인천종합에너지(주)"},
+}
+
 FALLBACK_KEYWORDS = {
     "동국제강": ["동국제강"],
     "현대제철": ["현대제철"],
@@ -51,6 +70,8 @@ FALLBACK_KEYWORDS = {
     "제일제당": ["씨제이제일제당", "제일제당"],
     "동화": ["동화기업", "대성동화"],
     "앰코": ["앰코테크놀로지"],
+    "위드인천에너지": ["위드인천에너지", "위드인천"],
+    "인천종합에너지": ["인천종합에너지"],
 }
 
 
@@ -74,16 +95,25 @@ def match_canonical_corp(raw_name: str):
         return "동화"
     if "앰코테크놀로지" in s or "앰코" in s:
         return "앰코"
+    if "위드인천에너지" in s or "위드인천" in s:
+        return "위드인천에너지"
+    if "인천종합에너지" in s:
+        return "인천종합에너지"
     return None
 
 
 def parse_clean_stack_number(raw_stack):
     if raw_stack is None:
         return None
-    cleaned = re.sub(r"제?\s*\d+\s*공장", "", str(raw_stack))
+    raw_str = str(raw_stack).strip()
+    cleaned = re.sub(r"제?\s*\d+\s*공장", "", raw_str)
     cleaned = re.sub(r"\d+\s*호기", "", cleaned).strip()
     m = re.search(r"0*(\d+)", cleaned)
-    return int(m.group(1)) if m else None
+    if m:
+        return int(m.group(1))
+    # '1호기' 단독 표기 등 제거 후 숫자가 남지 않는 경우 원본에서 추출
+    m_fallback = re.search(r"0*(\d+)", raw_str)
+    return int(m_fallback.group(1)) if m_fallback else None
 
 
 def parse_mesure_dt(raw_dt):
@@ -103,7 +133,6 @@ def parse_mesure_dt(raw_dt):
     else:
         return None, None
 
-    # 30분 슬롯 검증 (00 또는 30이 아니더라도 원본 분 유지하되 표준 범위 확인)
     if not ("00" <= hh <= "23" and "00" <= mi <= "59"):
         return None, None
     return f"{yyyy}-{mm}-{dd}", f"{hh}:{mi}"
@@ -124,7 +153,6 @@ def extract_strict_nox(item: dict):
             except ValueError:
                 return None, s, s
 
-    # 항목 구분형 응답 대비
     item_nm = str(item.get("item_nm") or item.get("msr_item_nm") or "").upper()
     if "질소" in item_nm or "NOX" in item_nm:
         raw = item.get("mesure_value") or item.get("mesureValue")
@@ -156,7 +184,6 @@ def parse_response_body(text: str):
     if not text:
         return []
 
-    # JSON 파싱
     if text.startswith("{") or text.startswith("["):
         try:
             data = json.loads(text)
@@ -171,7 +198,6 @@ def parse_response_body(text: str):
         except Exception as e:
             print(f"[WARN] JSON 파싱 오류: {e}")
 
-    # XML 파싱
     if text.startswith("<"):
         try:
             root = ET.fromstring(text)
@@ -190,7 +216,6 @@ def parse_response_body(text: str):
 
 
 def fetch_api(api_key: str, area_nm: str = "인천광역시", fact_manage_nm: str = None, retries: int = 3):
-    # 인증키 이중 인코딩 방지
     decoded_key = urllib.parse.unquote(api_key)
     encoded_key = urllib.parse.quote(decoded_key, safe="")
 
@@ -209,7 +234,7 @@ def fetch_api(api_key: str, area_nm: str = "인천광역시", fact_manage_nm: st
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "CleanSYS-TMS-Collector/1.0", "Accept": "application/json, application/xml"},
+                headers={"User-Agent": "CleanSYS-TMS-Collector/1.1", "Accept": "application/json, application/xml"},
             )
             with urllib.request.urlopen(req, timeout=25, context=ctx) as resp:
                 raw_bytes = resp.read()
@@ -241,18 +266,30 @@ def save_json(path: str, payload):
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
 
-def make_empty_day(date_str: str):
+def stack_sort_key(st: dict):
+    corp_idx = CORP_ORDER.index(st["corpKey"]) if st.get("corpKey") in CORP_ORDER else 999
+    code = st.get("stackCode")
+    if isinstance(code, int):
+        return (corp_idx, 0, code, "")
+    return (corp_idx, 1, 0, str(code))
+
+
+def make_stack_skeleton(st: dict):
+    return {
+        "id": st["id"],
+        "corpKey": st["corpKey"],
+        "corpLabel": st["corpLabel"],
+        "rawCorpName": st["corpLabel"],
+        "stackCode": st["stackCode"],
+        "stdNox": None,
+        "slots": {},
+    }
+
+
+def make_empty_day(date_str: str, known_stacks: list):
     stacks = {}
-    for st in TARGET_STACKS:
-        stacks[st["id"]] = {
-            "id": st["id"],
-            "corpKey": st["corpKey"],
-            "corpLabel": st["corpLabel"],
-            "rawCorpName": st["corpLabel"],
-            "stackCode": st["stackCode"],
-            "stdNox": None,
-            "slots": {},
-        }
+    for st in known_stacks:
+        stacks[st["id"]] = make_stack_skeleton(st)
     return {
         "date": date_str,
         "updatedAtKst": now_kst().strftime("%Y-%m-%d %H:%M:%S"),
@@ -270,12 +307,25 @@ def main():
     run_ts = now_kst().strftime("%Y-%m-%d %H:%M:%S")
     print(f"[START] CleanSYS 실측 수집 시작 ({run_ts} KST)")
 
+    # 기존 index.json에 등록되어 있던 동적 배출구 목록 유지
+    existing_index = load_json(os.path.join(DATA_DIR, "index.json"), {})
+    dynamic_stacks_map = {}
+    for st in existing_index.get("stacks", []):
+        if isinstance(st, dict) and st.get("corpKey") in DYNAMIC_ALL_STACK_CORPS and st.get("id"):
+            dynamic_stacks_map[st["id"]] = {
+                "id": st["id"],
+                "corpKey": st["corpKey"],
+                "corpLabel": st.get("corpLabel") or DYNAMIC_ALL_STACK_CORPS[st["corpKey"]]["corpLabel"],
+                "stackCode": st.get("stackCode"),
+            }
+
     # 1) 인천광역시 전체 공식 파라미터 단일 호출
     all_items = fetch_api(api_key, area_nm="인천광역시")
     print(f"[INFO] 광역 호출 수신 건수: {len(all_items)}")
 
     # 2) 수신된 항목 중 매칭된 배출구 파악
-    matched_ids = set()
+    matched_fixed_ids = set()
+    matched_dynamic_corps = set()
     target_lookup = {(st["corpKey"], st["stackCode"]): st["id"] for st in TARGET_STACKS}
 
     for item in all_items:
@@ -283,12 +333,21 @@ def main():
         if area and "인천" not in area:
             continue
         ck = match_canonical_corp(item.get("fact_manage_nm") or item.get("factManageNm") or "")
-        sn = parse_clean_stack_number(item.get("stack_code") or item.get("stackCode"))
-        if (ck, sn) in target_lookup:
-            matched_ids.add(target_lookup[(ck, sn)])
+        if not ck:
+            continue
+        raw_stk = str(item.get("stack_code") or item.get("stackCode") or "").strip()
+        sn = parse_clean_stack_number(raw_stk)
+        if ck in DYNAMIC_ALL_STACK_CORPS:
+            if sn is not None or raw_stk:
+                matched_dynamic_corps.add(ck)
+        elif (ck, sn) in target_lookup:
+            matched_fixed_ids.add(target_lookup[(ck, sn)])
 
-    # 3) 누락된 사업장이 있을 때만 정중하게 순차 보완 조회
-    missing_corps = sorted({st["corpKey"] for st in TARGET_STACKS if st["id"] not in matched_ids})
+    # 3) 누락된 사업장이 있을 때만 순차 보완 조회
+    missing_fixed = {st["corpKey"] for st in TARGET_STACKS if st["id"] not in matched_fixed_ids}
+    missing_dynamic = {ck for ck in DYNAMIC_ALL_STACK_CORPS if ck not in matched_dynamic_corps}
+    missing_corps = sorted(missing_fixed | missing_dynamic)
+
     if missing_corps:
         print(f"[INFO] 누락 사업장 보완 조회 대상: {missing_corps}")
         for ck in missing_corps:
@@ -299,10 +358,11 @@ def main():
                     all_items.extend(extra)
                     print(f"[INFO] 보완 조회({kw}) 수신: {len(extra)}건")
 
-    # 4) 날짜별 파일에 슬롯 병합 (동일 날짜/시각 슬롯만 정확히 갱신)
+    # 4) 날짜별 파일에 슬롯 병합 (지정 19개 + 동적 사업장 전체 배출구)
     day_cache = {}
     updated_count = 0
     matched_stack_ids = set()
+    newly_discovered_dynamic = []
 
     for item in all_items:
         area = str(item.get("area_nm") or item.get("areaNm") or "")
@@ -314,10 +374,37 @@ def main():
         if not ck:
             continue
 
-        sn = parse_clean_stack_number(item.get("stack_code") or item.get("stackCode"))
-        stack_id = target_lookup.get((ck, sn))
-        if not stack_id:
-            continue
+        raw_stk = str(item.get("stack_code") or item.get("stackCode") or "").strip()
+        sn = parse_clean_stack_number(raw_stk)
+
+        if ck in DYNAMIC_ALL_STACK_CORPS:
+            cfg = DYNAMIC_ALL_STACK_CORPS[ck]
+            if sn is not None:
+                stack_code_val = sn
+                stack_id = f"{cfg['prefix']}-{sn}"
+            elif raw_stk:
+                safe_slug = re.sub(r"[^0-9A-Za-z가-힣]+", "", raw_stk)
+                if not safe_slug:
+                    continue
+                stack_code_val = raw_stk
+                stack_id = f"{cfg['prefix']}-{safe_slug}"
+            else:
+                continue
+
+            if stack_id not in dynamic_stacks_map:
+                newly_discovered_dynamic.append(f"{ck} #{stack_code_val} ({raw_corp})")
+            dynamic_stacks_map[stack_id] = {
+                "id": stack_id,
+                "corpKey": ck,
+                "corpLabel": cfg["corpLabel"],
+                "stackCode": stack_code_val,
+            }
+            stack_meta = dynamic_stacks_map[stack_id]
+        else:
+            stack_id = target_lookup.get((ck, sn))
+            if not stack_id:
+                continue
+            stack_meta = next(st for st in TARGET_STACKS if st["id"] == stack_id)
 
         date_str, slot_time = parse_mesure_dt(item.get("mesure_dt") or item.get("mesureDt"))
         if not date_str or not slot_time:
@@ -331,19 +418,14 @@ def main():
 
         if date_str not in day_cache:
             day_path = os.path.join(DATA_DIR, f"{date_str}.json")
-            day_cache[date_str] = load_json(day_path, make_empty_day(date_str))
-            # 신규 배출구 스키마 보정
-            for st in TARGET_STACKS:
+            current_known = list(TARGET_STACKS) + sorted(dynamic_stacks_map.values(), key=stack_sort_key)
+            day_cache[date_str] = load_json(day_path, make_empty_day(date_str, current_known))
+            for st in current_known:
                 if st["id"] not in day_cache[date_str]["stacks"]:
-                    day_cache[date_str]["stacks"][st["id"]] = {
-                        "id": st["id"],
-                        "corpKey": st["corpKey"],
-                        "corpLabel": st["corpLabel"],
-                        "rawCorpName": st["corpLabel"],
-                        "stackCode": st["stackCode"],
-                        "stdNox": None,
-                        "slots": {},
-                    }
+                    day_cache[date_str]["stacks"][st["id"]] = make_stack_skeleton(st)
+
+        if stack_id not in day_cache[date_str]["stacks"]:
+            day_cache[date_str]["stacks"][stack_id] = make_stack_skeleton(stack_meta)
 
         stack_obj = day_cache[date_str]["stacks"][stack_id]
         if raw_corp:
@@ -360,19 +442,25 @@ def main():
 
         if stack_obj["slots"].get(slot_time) != new_slot:
             stack_obj["slots"][slot_time] = new_slot
-            # 시간순 정렬 유지
             stack_obj["slots"] = dict(sorted(stack_obj["slots"].items()))
             updated_count += 1
 
         matched_stack_ids.add(stack_id)
 
-    # 5) 변경된 일별 파일 저장
+    if newly_discovered_dynamic:
+        print(f"[INFO] 신규 탐지 배출구: {newly_discovered_dynamic}")
+
+    # 5) 변경된 일별 파일 저장 (모든 탐지 배출구 스키마 정렬 유지)
+    all_catalog_stacks = list(TARGET_STACKS) + sorted(dynamic_stacks_map.values(), key=stack_sort_key)
     for date_str, day_data in day_cache.items():
+        for st in all_catalog_stacks:
+            if st["id"] not in day_data["stacks"]:
+                day_data["stacks"][st["id"]] = make_stack_skeleton(st)
         day_data["updatedAtKst"] = run_ts
         day_path = os.path.join(DATA_DIR, f"{date_str}.json")
         save_json(day_path, day_data)
 
-    # 6) data/index.json 메타데이터 갱신 (저장된 모든 과거 날짜 목록 자동 인덱싱)
+    # 6) data/index.json 메타데이터 갱신 (자동 탐지된 전체 배출구 목록 포함)
     available_dates = sorted(
         [
             fn[:-5]
@@ -385,14 +473,16 @@ def main():
     index_payload = {
         "lastRunKst": run_ts,
         "lastMatchedStacks": len(matched_stack_ids),
-        "totalTargetStacks": len(TARGET_STACKS),
+        "totalTargetStacks": len(all_catalog_stacks),
         "latestDate": available_dates[0] if available_dates else None,
         "availableDates": available_dates,
+        "stacks": all_catalog_stacks,
     }
     save_json(os.path.join(DATA_DIR, "index.json"), index_payload)
 
     print(
-        f"[DONE] 매칭 배출구: {len(matched_stack_ids)}/{len(TARGET_STACKS)}, "
+        f"[DONE] 매칭 배출구: {len(matched_stack_ids)}/{len(all_catalog_stacks)} "
+        f"(지정 {len(TARGET_STACKS)} + 동적 {len(dynamic_stacks_map)}), "
         f"신규/갱신 슬롯: {updated_count}건, 누적 일수: {len(available_dates)}일"
     )
 

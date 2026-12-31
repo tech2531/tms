@@ -1,9 +1,10 @@
 {
-  "lastRunKst": "2026-12-31 18:19:08",
-  "lastMatchedStacks": 0,
+  "lastRunKst": "2027-01-01 02:29:38",
+  "lastMatchedStacks": 21,
   "totalTargetStacks": 22,
-  "latestDate": "2026-12-31",
+  "latestDate": "2027-01-01",
   "availableDates": [
+    "2027-01-01",
     "2026-12-31",
     "2026-12-30",
     "2026-12-29",
